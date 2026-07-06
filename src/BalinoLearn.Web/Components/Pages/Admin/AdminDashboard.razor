@@ -1,107 +1,198 @@
 @page "/admin"
 @using BalinoLearn.Web.Models
 @using BalinoLearn.Web.Services
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
 @inject ICourseService CourseService
 @inject IFileService FileService
+@inject AppDbContext DbContext
 
 <PageTitle>Admin - Balino Learn</PageTitle>
 
-<div class="admin-container">
-    <div class="admin-header">
-        <h1>Panel de Administración</h1>
-        <div class="admin-header-actions">
-            <a href="/admin/stats" class="btn-secondary">📊 Estadísticas</a>
-            <a href="/admin/notifications" class="btn-secondary">📢 Notificaciones</a>
-            <a href="/admin/users" class="btn-secondary">👥 Usuarios</a>
-            <button class="btn-primary" @onclick="ShowCreateCourse">+ Nuevo Curso</button>
-        </div>
-    </div>
+<div class="admin-layout">
+    <aside class="admin-sidebar">
+        <div class="sidebar-brand">⚙️ Admin</div>
+        <nav class="sidebar-nav">
+            <a class="sidebar-link @(_activeSection == "dashboard" ? "active" : "")" @onclick='() => _activeSection = "dashboard"'>📊 Dashboard</a>
+            <a class="sidebar-link @(_activeSection == "courses" ? "active" : "")" @onclick='() => _activeSection = "courses"'>📚 Cursos</a>
+            <a href="/admin/notifications" class="sidebar-link">📢 Notificaciones</a>
+            <a href="/admin/users" class="sidebar-link">👥 Usuarios</a>
+            <a href="/admin/comments" class="sidebar-link">💬 Comentarios</a>
+        </nav>
+    </aside>
 
-    @if (_showForm)
-    {
-        <div class="admin-form-overlay" @onclick="CloseForm">
-            <div class="admin-form" @onclick:stopPropagation="true">
-                <h2>@(_editingCourse?.Id > 0 ? "Editar Curso" : "Nuevo Curso")</h2>
-                <div class="form-group">
-                    <label>Título</label>
-                    <input type="text" @bind="_editingCourse!.Title" placeholder="Nombre del curso" />
+    <main class="admin-main">
+        @if (_activeSection == "dashboard")
+        {
+            <h1>Dashboard</h1>
+            <div class="stats-grid">
+                <div class="stat-card stat-blue">
+                    <span class="stat-number">@_totalUsers</span>
+                    <span class="stat-label">Usuarios</span>
+                    <span class="stat-icon">👥</span>
                 </div>
-                <div class="form-group">
-                    <label>Descripción</label>
-                    <textarea @bind="_editingCourse!.Description" placeholder="Descripción del curso"></textarea>
+                <div class="stat-card stat-green">
+                    <span class="stat-number">@_totalCourses</span>
+                    <span class="stat-label">Cursos</span>
+                    <span class="stat-icon">📚</span>
                 </div>
-                <div class="form-group">
-                    <label>Imagen</label>
-                    <InputFile OnChange="OnCourseImageUpload" accept="image/*" />
-                    @if (!string.IsNullOrEmpty(_editingCourse!.ImageUrl))
-                    {
-                        <img src="@_editingCourse.ImageUrl" class="preview-image" />
-                    }
+                <div class="stat-card stat-purple">
+                    <span class="stat-number">@_totalLessons</span>
+                    <span class="stat-label">Lecciones</span>
+                    <span class="stat-icon">🎬</span>
                 </div>
-                <div class="form-group">
-                    <label>
-                        <input type="checkbox" @bind="_editingCourse!.IsActive" /> Activo
-                    </label>
-                </div>
-                <div class="form-actions">
-                    <button class="btn-primary" @onclick="SaveCourse">Guardar</button>
-                    <button class="btn-secondary" @onclick="CloseForm">Cancelar</button>
+                <div class="stat-card stat-orange">
+                    <span class="stat-number">@_totalCompleted</span>
+                    <span class="stat-label">Completadas</span>
+                    <span class="stat-icon">✅</span>
                 </div>
             </div>
-        </div>
-    }
 
-    @if (_courses == null)
-    {
-        <div class="loading"><div class="spinner"></div></div>
-    }
-    else
-    {
-        <div class="admin-table">
-            <table>
-                <thead>
-                    <tr>
-                        <th>Curso</th>
-                        <th>Módulos</th>
-                        <th>Estado</th>
-                        <th>Acciones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var course in _courses)
-                    {
-                        <tr>
-                            <td>
-                                <strong>@course.Title</strong>
-                                <br /><small>@course.Description</small>
-                            </td>
-                            <td>@course.Modules.Count</td>
-                            <td>
-                                <span class="@(course.IsActive ? "status-active" : "status-inactive")">
-                                    @(course.IsActive ? "Activo" : "Inactivo")
-                                </span>
-                            </td>
-                            <td class="actions-cell">
-                                <a href="/admin/course/@course.Id" class="btn-sm btn-primary">Gestionar</a>
-                                <button class="btn-sm btn-secondary" @onclick="() => EditCourse(course)">Editar</button>
-                                <button class="btn-sm btn-danger" @onclick="() => DeleteCourse(course.Id)">Eliminar</button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
+            <div class="stats-details">
+                <div class="stats-section">
+                    <h2>🏆 Usuarios más activos</h2>
+                    <div class="stats-list">
+                        @foreach (var u in _topUsers)
+                        {
+                            <div class="stats-list-item">
+                                <span><strong>@u.Name</strong></span>
+                                <span class="stats-badge">@u.Count lecciones</span>
+                            </div>
+                        }
+                        @if (!_topUsers.Any()) { <p class="empty-text">Sin actividad aún</p> }
+                    </div>
+                </div>
+                <div class="stats-section">
+                    <h2>💬 Últimos comentarios</h2>
+                    <div class="stats-list">
+                        @foreach (var c in _recentComments)
+                        {
+                            <div class="stats-list-item comment-item">
+                                <div><strong>@c.UserName</strong>: @c.Content</div>
+                                <small>@c.Date</small>
+                            </div>
+                        }
+                        @if (!_recentComments.Any()) { <p class="empty-text">Sin comentarios aún</p> }
+                    </div>
+                </div>
+            </div>
+        }
+        else if (_activeSection == "courses")
+        {
+            <div class="admin-header">
+                <h1>Cursos</h1>
+                <button class="btn-primary" @onclick="ShowCreateCourse">+ Nuevo Curso</button>
+            </div>
+
+            @if (_showForm)
+            {
+                <div class="admin-form-overlay" @onclick="CloseForm">
+                    <div class="admin-form" @onclick:stopPropagation="true">
+                        <h2>@(_editingCourse?.Id > 0 ? "Editar Curso" : "Nuevo Curso")</h2>
+                        <div class="form-group">
+                            <label>Título</label>
+                            <input type="text" @bind="_editingCourse!.Title" placeholder="Nombre del curso" />
+                        </div>
+                        <div class="form-group">
+                            <label>Descripción</label>
+                            <textarea @bind="_editingCourse!.Description" placeholder="Descripción del curso"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Imagen</label>
+                            <InputFile OnChange="OnCourseImageUpload" accept="image/*" />
+                            @if (!string.IsNullOrEmpty(_editingCourse!.ImageUrl))
+                            {
+                                <img src="@_editingCourse.ImageUrl" class="preview-image" />
+                            }
+                        </div>
+                        <div class="form-group">
+                            <label><input type="checkbox" @bind="_editingCourse!.IsActive" /> Activo</label>
+                        </div>
+                        <div class="form-actions">
+                            <button class="btn-primary" @onclick="SaveCourse">Guardar</button>
+                            <button class="btn-secondary" @onclick="CloseForm">Cancelar</button>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (_courses != null)
+            {
+                <div class="admin-table">
+                    <table>
+                        <thead>
+                            <tr><th>Curso</th><th>Módulos</th><th>Estado</th><th>Acciones</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var course in _courses)
+                            {
+                                <tr>
+                                    <td><strong>@course.Title</strong><br /><small>@course.Description</small></td>
+                                    <td>@course.Modules.Count</td>
+                                    <td><span class="@(course.IsActive ? "status-active" : "status-inactive")">@(course.IsActive ? "Activo" : "Inactivo")</span></td>
+                                    <td class="actions-cell">
+                                        <a href="/admin/course/@course.Id" class="btn-sm btn-primary">Gestionar</a>
+                                        <button class="btn-sm btn-secondary" @onclick="() => EditCourse(course)">Editar</button>
+                                        <button class="btn-sm btn-danger" @onclick="() => DeleteCourse(course.Id)">Eliminar</button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </main>
 </div>
 
 @code {
+    private string _activeSection = "dashboard";
     private List<Course>? _courses;
     private Course? _editingCourse;
     private bool _showForm;
 
+    // Stats
+    private int _totalUsers, _totalCourses, _totalLessons, _totalCompleted;
+    private List<TopUser> _topUsers = new();
+    private List<RecentComment> _recentComments = new();
+
     protected override async Task OnInitializedAsync()
     {
         await LoadCourses();
+        await LoadStats();
+    }
+
+    private async Task LoadStats()
+    {
+        _totalUsers = await DbContext.Users.CountAsync();
+        _totalCourses = await DbContext.Courses.CountAsync();
+        _totalLessons = await DbContext.Lessons.CountAsync();
+        _totalCompleted = await DbContext.UserProgress.CountAsync(p => p.Completed);
+
+        _topUsers = await DbContext.UserProgress
+            .GroupBy(p => p.UserId)
+            .Select(g => new TopUser { UserId = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .Take(5)
+            .ToListAsync();
+
+        foreach (var u in _topUsers)
+        {
+            var user = await DbContext.Users.FindAsync(u.UserId);
+            u.Name = user?.Name ?? "?";
+        }
+
+        _recentComments = await DbContext.LessonComments
+            .Include(c => c.User)
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(5)
+            .Select(c => new RecentComment
+            {
+                UserName = c.User.Name,
+                Content = c.Content.Length > 80 ? c.Content.Substring(0, 80) + "..." : c.Content,
+                Date = c.CreatedAt.ToString("dd/MM HH:mm")
+            })
+            .ToListAsync();
     }
 
     private async Task LoadCourses()
@@ -167,4 +258,7 @@
             StateHasChanged();
         }
     }
+
+    private class TopUser { public int UserId; public string Name = ""; public int Count; }
+    private class RecentComment { public string UserName = ""; public string Content = ""; public string Date = ""; }
 }

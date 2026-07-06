@@ -122,7 +122,7 @@ else
         <div class="comments-section">
             <h2>💬 Comentarios (@_comments.Count)</h2>
 
-            @if (AuthService.IsLoggedIn)
+            @if (AuthService.IsAdmin)
             {
                 <div class="comment-form">
                     <textarea @bind="_newComment" placeholder="Escribe un comentario..."></textarea>

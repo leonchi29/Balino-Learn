@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using BalinoLearn.Web.Components;
 using BalinoLearn.Web.Data;
 using BalinoLearn.Web.Services;
@@ -9,9 +11,37 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Database (SQLite for development - switch to SQL Server for production)
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+// Authentication with Entra ID
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+})
+.AddCookie()
+.AddOpenIdConnect(options =>
+{
+    options.Authority = "https://login.microsoftonline.com/bfdd92e4-3695-4a0c-aea7-6bdcb7d904a1/v2.0";
+    options.ClientId = "15b5beb9-28c0-4b07-8d1b-f99cd56a1e81";
+    options.ClientSecret = "REMOVED";
+    options.ResponseType = "code";
+    options.SaveTokens = true;
+    options.Scope.Add("openid");
+    options.Scope.Add("profile");
+    options.Scope.Add("email");
+    options.CallbackPath = "/signin-oidc";
+    options.SignedOutCallbackPath = "/signout-callback-oidc";
+});
+
+// Database - SQL Server for production, SQLite for development
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")!;
+if (connectionString.Contains("Data Source=") && !connectionString.Contains("tcp:"))
+{
+    builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
+}
+else
+{
+    builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
+}
 
 // Application services
 builder.Services.AddScoped<ICourseService, CourseService>();
@@ -55,7 +85,55 @@ using (var scope = app.Services.CreateScope())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
+
+// Entra ID login endpoint
+app.MapGet("/login-entra", (HttpContext context) =>
+{
+    return Results.Challenge(new Microsoft.AspNetCore.Authentication.AuthenticationProperties
+    {
+        RedirectUri = "/entra-callback"
+    }, [OpenIdConnectDefaults.AuthenticationScheme]);
+});
+
+// Callback after Entra ID login - create/find user and set session
+app.MapGet("/entra-callback", async (HttpContext context, AppDbContext db, IAuthService authService) =>
+{
+    var email = context.User.FindFirst("preferred_username")?.Value
+        ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value
+        ?? context.User.FindFirst("email")?.Value;
+    var name = context.User.FindFirst("name")?.Value
+        ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
+        ?? "Usuario";
+
+    if (string.IsNullOrEmpty(email))
+    {
+        return Results.Redirect("/login?error=no-email");
+    }
+
+    // Find or create user
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+    if (user == null)
+    {
+        user = new BalinoLearn.Web.Models.User
+        {
+            Name = name,
+            Email = email,
+            PasswordHash = "ENTRA_ID",
+            Role = BalinoLearn.Web.Models.UserRole.Student,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+    }
+
+    // Login the user in our app session
+    await authService.LoginAsync(email, "ENTRA_ID_BYPASS");
+
+    return Results.Redirect("/");
+});
 
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

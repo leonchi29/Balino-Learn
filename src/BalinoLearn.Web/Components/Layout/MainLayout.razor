@@ -4,17 +4,17 @@
 @using BalinoLearn.Web.Models
 @using Microsoft.EntityFrameworkCore
 @inject IAuthService AuthService
-@inject AppDbContext DbContext
+@inject IServiceScopeFactory ScopeFactory
 
 <div class="page @(_darkMode ? "dark-mode" : "")">
     <header class="top-header">
         <div class="header-content">
             <a href="/" class="brand">
                 <img src="/images/logo.png" alt="Balino Learn" class="brand-logo" />
-                <span class="brand-text">Balino Learn</span>
+                <span class="brand-text">Learn</span>
             </a>
             <nav class="header-nav">
-                <a href="/buscar" class="nav-link" title="Buscar">🔍</a>
+                <a href="/buscar" class="nav-link nav-icon" title="Buscar">🔍</a>
                 <a href="/" class="nav-link">Cursos</a>
                 @if (AuthService.IsLoggedIn)
                 {
@@ -70,7 +70,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _notifications = await DbContext.Notifications
+        using var scope = ScopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        _notifications = await db.Notifications
             .Where(n => n.IsActive)
             .OrderByDescending(n => n.CreatedAt)
             .Take(3)

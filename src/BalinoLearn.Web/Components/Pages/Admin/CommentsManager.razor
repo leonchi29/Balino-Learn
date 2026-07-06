@@ -1,0 +1,92 @@
+@page "/admin/comments"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject IAuthService AuthService
+@inject AppDbContext DbContext
+
+<PageTitle>Comentarios - Admin</PageTitle>
+
+<div class="admin-container">
+    <a href="/admin" class="btn-back">← Volver al panel</a>
+
+    @if (!AuthService.IsAdmin)
+    {
+        <p>No tienes permisos.</p>
+    }
+    else
+    {
+        <h1>💬 Comentarios</h1>
+        <p class="empty-text">Gestiona los comentarios publicados en las lecciones.</p>
+
+        @if (_comments == null)
+        {
+            <div class="loading"><div class="spinner"></div></div>
+        }
+        else if (!_comments.Any())
+        {
+            <p class="empty-text">No hay comentarios aún.</p>
+        }
+        else
+        {
+            <div class="admin-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Usuario</th>
+                            <th>Lección</th>
+                            <th>Comentario</th>
+                            <th>Fecha</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in _comments)
+                        {
+                            <tr>
+                                <td><strong>@c.User.Name</strong></td>
+                                <td>@c.Lesson.Title</td>
+                                <td>@c.Content</td>
+                                <td><small>@c.CreatedAt.ToString("dd/MM/yyyy HH:mm")</small></td>
+                                <td>
+                                    <button class="btn-sm btn-danger" @onclick="() => Delete(c.Id)">Eliminar</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<LessonComment>? _comments;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAdmin) return;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _comments = await DbContext.LessonComments
+            .Include(c => c.User)
+            .Include(c => c.Lesson)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync();
+    }
+
+    private async Task Delete(int id)
+    {
+        var comment = await DbContext.LessonComments.FindAsync(id);
+        if (comment != null)
+        {
+            DbContext.LessonComments.Remove(comment);
+            await DbContext.SaveChangesAsync();
+            await Load();
+        }
+    }
+}

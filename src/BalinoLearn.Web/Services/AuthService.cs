@@ -28,7 +28,11 @@ public class AuthService : IAuthService
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
         if (user == null) return null;
 
-        if (!VerifyPassword(password, user.PasswordHash)) return null;
+        // Allow Entra ID bypass (user authenticated via Microsoft)
+        if (password != "ENTRA_ID_BYPASS")
+        {
+            if (!VerifyPassword(password, user.PasswordHash)) return null;
+        }
 
         _currentUser = user;
         return user;
