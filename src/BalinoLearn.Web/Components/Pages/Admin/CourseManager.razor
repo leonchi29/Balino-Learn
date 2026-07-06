@@ -1,0 +1,447 @@
+@page "/admin/course/{CourseId:int}"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject ICourseService CourseService
+@inject IModuleService ModuleService
+@inject ILessonService LessonService
+@inject IFileService FileService
+
+<PageTitle>Gestionar Curso - Admin</PageTitle>
+
+<div class="admin-container">
+    <a href="/admin" class="btn-back">← Volver al panel</a>
+
+    @if (_course == null)
+    {
+        <div class="loading"><div class="spinner"></div></div>
+    }
+    else
+    {
+        <div class="admin-header">
+            <h1>@_course.Title</h1>
+            <button class="btn-primary" @onclick="ShowCreateModule">+ Nuevo Módulo</button>
+        </div>
+
+        @* Module creation/edit form *@
+        @if (_showModuleForm)
+        {
+            <div class="admin-form-overlay" @onclick="CloseModuleForm">
+                <div class="admin-form" @onclick:stopPropagation="true">
+                    <h2>@(_editingModule?.Id > 0 ? "Editar Módulo" : "Nuevo Módulo")</h2>
+                    <div class="form-group">
+                        <label>Título</label>
+                        <input type="text" @bind="_editingModule!.Title" placeholder="Nombre del módulo" />
+                    </div>
+                    <div class="form-group">
+                        <label>Descripción</label>
+                        <textarea @bind="_editingModule!.Description" placeholder="Descripción del módulo"></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" @onclick="SaveModule">Guardar</button>
+                        <button class="btn-secondary" @onclick="CloseModuleForm">Cancelar</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* Lesson creation/edit form *@
+        @if (_showLessonForm)
+        {
+            <div class="admin-form-overlay" @onclick="CloseLessonForm">
+                <div class="admin-form admin-form-large" @onclick:stopPropagation="true">
+                    <h2>@(_editingLesson?.Id > 0 ? "Editar Lección" : "Nueva Lección")</h2>
+                    <div class="form-group">
+                        <label>Título</label>
+                        <input type="text" @bind="_editingLesson!.Title" placeholder="Título de la lección" />
+                    </div>
+                    <div class="form-group">
+                        <label>Instrucciones</label>
+                        <textarea @bind="_editingLesson!.Description" placeholder="Instrucciones (opcional)"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Tipo</label>
+                        <select @bind="_editingLesson!.Type">
+                            <option value="@LessonType.Video">Video</option>
+                            <option value="@LessonType.Guide">Guía / Documento</option>
+                            <option value="@LessonType.Instructions">Instrucciones</option>
+                            <option value="@LessonType.Image">Imagen</option>
+                            <option value="@LessonType.Quiz">Evaluación</option>
+                        </select>
+                    </div>
+
+                    @if (_editingLesson!.Type == LessonType.Video)
+                    {
+                        <div class="form-group">
+                            <label>Video</label>
+                            <InputFile OnChange="OnVideoUpload" accept="video/*" />
+                            @if (!string.IsNullOrEmpty(_editingLesson.VideoUrl))
+                            {
+                                <small class="file-info">Archivo actual: @_editingLesson.VideoUrl</small>
+                            }
+                        </div>
+                        <div class="form-group">
+                            <label>Duración (ej: 02:31)</label>
+                            <input type="text" @bind="_editingLesson.VideoDuration" placeholder="00:00" />
+                        </div>
+                    }
+
+                    @if (_editingLesson!.Type == LessonType.Guide)
+                    {
+                        <div class="form-group">
+                            <label>Documento (PDF)</label>
+                            <InputFile OnChange="OnDocumentUpload" accept=".pdf,.doc,.docx" />
+                            @if (!string.IsNullOrEmpty(_editingLesson.DocumentUrl))
+                            {
+                                <small class="file-info">Archivo actual: @_editingLesson.DocumentUrl</small>
+                            }
+                        </div>
+                        <div class="form-group">
+                            <label>Páginas</label>
+                            <input type="number" @bind="_editingLesson.PageCount" />
+                        </div>
+                    }
+
+                    @if (_editingLesson!.Type == LessonType.Image)
+                    {
+                        <div class="form-group">
+                            <label>Imagen</label>
+                            <InputFile OnChange="OnImageUpload" accept="image/*" />
+                            @if (!string.IsNullOrEmpty(_editingLesson.ImageUrl))
+                            {
+                                <img src="@_editingLesson.ImageUrl" class="preview-image" />
+                            }
+                        </div>
+                    }
+
+                    @if (_editingLesson!.Type == LessonType.Instructions || _editingLesson!.Type == LessonType.Guide)
+                    {
+                        <div class="form-group">
+                            <label>Contenido / Instrucciones (HTML)</label>
+                            <textarea class="content-editor" @bind="_editingLesson.Content" placeholder="Escribe el contenido aquí..."></textarea>
+                        </div>
+                    }
+
+                    <div class="form-actions">
+                        <button class="btn-primary" @onclick="SaveLesson">Guardar</button>
+                        <button class="btn-secondary" @onclick="CloseLessonForm">Cancelar</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* Step form *@
+        @if (_showStepForm)
+        {
+            <div class="admin-form-overlay" @onclick="CloseStepForm">
+                <div class="admin-form" @onclick:stopPropagation="true">
+                    <h2>@(_editingStep?.Id > 0 ? "Editar Paso" : "Nuevo Paso")</h2>
+                    <div class="form-group">
+                        <label>Título del paso</label>
+                        <input type="text" @bind="_editingStep!.Title" placeholder="Título del paso" />
+                    </div>
+                    <div class="form-group">
+                        <label>Contenido</label>
+                        <textarea @bind="_editingStep!.Content" placeholder="Instrucciones del paso"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Imagen del paso</label>
+                        <InputFile OnChange="OnStepImageUpload" accept="image/*" />
+                        @if (!string.IsNullOrEmpty(_editingStep.ImageUrl))
+                        {
+                            <img src="@_editingStep.ImageUrl" class="preview-image" />
+                        }
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" @onclick="SaveStep">Guardar</button>
+                        <button class="btn-secondary" @onclick="CloseStepForm">Cancelar</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* Modules and lessons list *@
+        <div class="admin-modules">
+            @foreach (var module in _course.Modules)
+            {
+                <div class="admin-module-card">
+                    <div class="admin-module-header">
+                        <div>
+                            <span class="module-order">@module.Order.ToString("D2")</span>
+                            <strong>@module.Title</strong>
+                        </div>
+                        <div class="admin-module-actions">
+                            <button class="btn-sm btn-primary" @onclick="() => ShowCreateLesson(module.Id)">+ Lección</button>
+                            <button class="btn-sm btn-secondary" @onclick="() => EditModule(module)">Editar</button>
+                            <button class="btn-sm btn-danger" @onclick="() => DeleteModule(module.Id)">Eliminar</button>
+                        </div>
+                    </div>
+                    <p class="module-desc">@module.Description</p>
+
+                    @if (module.Lessons.Any())
+                    {
+                        <div class="admin-lessons-list">
+                            @foreach (var lesson in module.Lessons)
+                            {
+                                <div class="admin-lesson-item">
+                                    <div class="lesson-info">
+                                        <span class="lesson-type-badge @lesson.Type.ToString().ToLower()">@lesson.Type</span>
+                                        <span>@lesson.Title</span>
+                                        @if (lesson.Type == LessonType.Video)
+                                        {
+                                            <small>@lesson.VideoDuration</small>
+                                        }
+                                    </div>
+                                    <div class="lesson-actions">
+                                        <button class="btn-sm btn-primary" @onclick="() => ShowCreateStep(lesson.Id)">+ Paso</button>
+                                        <button class="btn-sm btn-secondary" @onclick="() => EditLesson(lesson, module.Id)">Editar</button>
+                                        <button class="btn-sm btn-danger" @onclick="() => DeleteLesson(lesson.Id)">Eliminar</button>
+                                    </div>
+                                </div>
+
+                                @if (lesson.Steps.Any())
+                                {
+                                    <div class="admin-steps-list">
+                                        @foreach (var step in lesson.Steps)
+                                        {
+                                            <div class="admin-step-item">
+                                                <span>Paso @step.Order: @step.Title</span>
+                                                <div>
+                                                    <button class="btn-sm btn-secondary" @onclick="() => EditStep(step, lesson.Id)">Editar</button>
+                                                    <button class="btn-sm btn-danger" @onclick="() => DeleteStep(step.Id)">Eliminar</button>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int CourseId { get; set; }
+
+    private Course? _course;
+
+    // Module form
+    private bool _showModuleForm;
+    private Module? _editingModule;
+
+    // Lesson form
+    private bool _showLessonForm;
+    private Lesson? _editingLesson;
+    private int _currentModuleId;
+
+    // Step form
+    private bool _showStepForm;
+    private LessonStep? _editingStep;
+    private int _currentLessonId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCourse();
+    }
+
+    private async Task LoadCourse()
+    {
+        _course = await CourseService.GetCourseByIdAsync(CourseId);
+    }
+
+    // Module methods
+    private void ShowCreateModule()
+    {
+        _editingModule = new Module { CourseId = CourseId };
+        _showModuleForm = true;
+    }
+
+    private void EditModule(Module module)
+    {
+        _editingModule = new Module
+        {
+            Id = module.Id,
+            CourseId = module.CourseId,
+            Title = module.Title,
+            Description = module.Description,
+            IsFree = module.IsFree,
+            Order = module.Order
+        };
+        _showModuleForm = true;
+    }
+
+    private void CloseModuleForm()
+    {
+        _showModuleForm = false;
+        _editingModule = null;
+    }
+
+    private async Task SaveModule()
+    {
+        if (_editingModule == null) return;
+
+        if (_editingModule.Id > 0)
+            await ModuleService.UpdateModuleAsync(_editingModule);
+        else
+            await ModuleService.CreateModuleAsync(_editingModule);
+
+        CloseModuleForm();
+        await LoadCourse();
+    }
+
+    private async Task DeleteModule(int id)
+    {
+        await ModuleService.DeleteModuleAsync(id);
+        await LoadCourse();
+    }
+
+    // Lesson methods
+    private void ShowCreateLesson(int moduleId)
+    {
+        _currentModuleId = moduleId;
+        _editingLesson = new Lesson { ModuleId = moduleId };
+        _showLessonForm = true;
+    }
+
+    private void EditLesson(Lesson lesson, int moduleId)
+    {
+        _currentModuleId = moduleId;
+        _editingLesson = new Lesson
+        {
+            Id = lesson.Id,
+            ModuleId = moduleId,
+            Title = lesson.Title,
+            Description = lesson.Description,
+            Type = lesson.Type,
+            VideoUrl = lesson.VideoUrl,
+            VideoDuration = lesson.VideoDuration,
+            DocumentUrl = lesson.DocumentUrl,
+            PageCount = lesson.PageCount,
+            ImageUrl = lesson.ImageUrl,
+            Content = lesson.Content,
+            Order = lesson.Order
+        };
+        _showLessonForm = true;
+    }
+
+    private void CloseLessonForm()
+    {
+        _showLessonForm = false;
+        _editingLesson = null;
+    }
+
+    private async Task SaveLesson()
+    {
+        if (_editingLesson == null) return;
+
+        if (_editingLesson.Id > 0)
+            await LessonService.UpdateLessonAsync(_editingLesson);
+        else
+            await LessonService.CreateLessonAsync(_editingLesson);
+
+        CloseLessonForm();
+        await LoadCourse();
+    }
+
+    private async Task DeleteLesson(int id)
+    {
+        await LessonService.DeleteLessonAsync(id);
+        await LoadCourse();
+    }
+
+    // Step methods
+    private void ShowCreateStep(int lessonId)
+    {
+        _currentLessonId = lessonId;
+        _editingStep = new LessonStep { LessonId = lessonId };
+        _showStepForm = true;
+    }
+
+    private void EditStep(LessonStep step, int lessonId)
+    {
+        _currentLessonId = lessonId;
+        _editingStep = new LessonStep
+        {
+            Id = step.Id,
+            LessonId = lessonId,
+            Title = step.Title,
+            Content = step.Content,
+            ImageUrl = step.ImageUrl,
+            Order = step.Order
+        };
+        _showStepForm = true;
+    }
+
+    private void CloseStepForm()
+    {
+        _showStepForm = false;
+        _editingStep = null;
+    }
+
+    private async Task SaveStep()
+    {
+        if (_editingStep == null) return;
+
+        if (_editingStep.Id > 0)
+            await LessonService.UpdateStepAsync(_editingStep);
+        else
+            await LessonService.AddStepAsync(_editingStep);
+
+        CloseStepForm();
+        await LoadCourse();
+    }
+
+    private async Task DeleteStep(int stepId)
+    {
+        await LessonService.DeleteStepAsync(stepId);
+        await LoadCourse();
+    }
+
+    // File upload handlers
+    private async Task OnVideoUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 524288000); // 500MB
+            _editingLesson!.VideoUrl = await FileService.UploadVideoAsync(stream, file.Name);
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnImageUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 10485760); // 10MB
+            _editingLesson!.ImageUrl = await FileService.UploadImageAsync(stream, file.Name);
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnDocumentUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 52428800); // 50MB
+            _editingLesson!.DocumentUrl = await FileService.UploadDocumentAsync(stream, file.Name);
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnStepImageUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 10485760); // 10MB
+            _editingStep!.ImageUrl = await FileService.UploadImageAsync(stream, file.Name);
+            StateHasChanged();
+        }
+    }
+}

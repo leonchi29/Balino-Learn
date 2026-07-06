@@ -1,0 +1,130 @@
+@page "/mi-cuenta"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject IAuthService AuthService
+@inject IUserProgressService ProgressService
+@inject NavigationManager Navigation
+
+<PageTitle>Mi Cuenta - Balino Learn</PageTitle>
+
+@if (!AuthService.IsLoggedIn)
+{
+    <div class="auth-container">
+        <p>Debes iniciar sesión para ver tu cuenta.</p>
+        <a href="/login" class="btn-primary">Iniciar Sesión</a>
+    </div>
+}
+else
+{
+    <div class="account-container">
+        <div class="account-header">
+            <div>
+                <h1>Hola, @AuthService.CurrentUser!.Name</h1>
+                <p class="account-email">@AuthService.CurrentUser.Email</p>
+            </div>
+            <button class="btn-secondary" @onclick="Logout">Cerrar Sesión</button>
+        </div>
+
+        @if (_lastLesson != null)
+        {
+            <div class="continue-card">
+                <h3>📖 Continuar donde te quedaste</h3>
+                <a href="/lesson/@_lastLesson.Id" class="continue-link">
+                    <span class="continue-title">@_lastLesson.Title</span>
+                    <span class="btn-primary btn-sm">Continuar →</span>
+                </a>
+            </div>
+        }
+
+        <div class="account-tabs">
+            <button class="tab-btn @(_activeTab == "progress" ? "active" : "")" @onclick='() => _activeTab = "progress"'>
+                Mi Progreso
+            </button>
+            <button class="tab-btn @(_activeTab == "favorites" ? "active" : "")" @onclick='() => _activeTab = "favorites"'>
+                ⭐ Favoritos
+            </button>
+        </div>
+
+        @if (_activeTab == "progress")
+        {
+            <div class="progress-list">
+                @if (_progress == null || !_progress.Any())
+                {
+                    <div class="empty-state">
+                        <p>Aún no has visto ninguna lección. ¡Comienza un curso!</p>
+                        <a href="/" class="btn-primary">Ver Cursos</a>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var item in _progress)
+                    {
+                        <a href="/lesson/@item.LessonId" class="progress-item">
+                            <div class="progress-info">
+                                <span class="progress-lesson-title">@item.Lesson.Title</span>
+                                <small>@item.Lesson.Module?.Title</small>
+                            </div>
+                            <div class="progress-status">
+                                @if (item.Completed)
+                                {
+                                    <span class="status-completed">✓ Completado</span>
+                                }
+                                else
+                                {
+                                    <span class="status-in-progress">En progreso</span>
+                                }
+                                <small>@item.LastAccessedAt.ToString("dd/MM/yyyy")</small>
+                            </div>
+                        </a>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <div class="favorites-list">
+                @if (_favorites == null || !_favorites.Any())
+                {
+                    <div class="empty-state">
+                        <p>No tienes lecciones favoritas aún.</p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var fav in _favorites)
+                    {
+                        <a href="/lesson/@fav.LessonId" class="progress-item">
+                            <div class="progress-info">
+                                <span class="progress-lesson-title">⭐ @fav.Lesson.Title</span>
+                                <small>@fav.Lesson.Module?.Title</small>
+                            </div>
+                        </a>
+                    }
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private string _activeTab = "progress";
+    private List<UserProgress>? _progress;
+    private List<UserFavorite>? _favorites;
+    private Lesson? _lastLesson;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn) return;
+
+        var userId = AuthService.CurrentUser!.Id;
+        _progress = await ProgressService.GetUserProgressAsync(userId);
+        _favorites = await ProgressService.GetUserFavoritesAsync(userId);
+        _lastLesson = await ProgressService.GetLastAccessedLessonAsync(userId);
+    }
+
+    private async Task Logout()
+    {
+        await AuthService.LogoutAsync();
+        Navigation.NavigateTo("/");
+    }
+}

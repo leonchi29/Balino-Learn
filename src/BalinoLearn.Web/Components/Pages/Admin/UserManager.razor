@@ -1,0 +1,236 @@
+@page "/admin/users"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject IAuthService AuthService
+@inject AppDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>Gestionar Usuarios - Admin</PageTitle>
+
+<div class="admin-container">
+    <a href="/admin" class="btn-back">← Volver al panel</a>
+
+    @if (!AuthService.IsAdmin)
+    {
+        <p>No tienes permisos para ver esta página.</p>
+    }
+    else
+    {
+        <div class="admin-header">
+            <h1>Gestionar Usuarios</h1>
+            <button class="btn-primary" @onclick="ShowCreateUser">+ Nuevo Usuario</button>
+        </div>
+
+        @if (_showForm)
+        {
+            <div class="admin-form-overlay" @onclick="CloseForm">
+                <div class="admin-form" @onclick:stopPropagation="true">
+                    <h2>@(_editingUser?.Id > 0 ? "Editar Usuario" : "Nuevo Usuario")</h2>
+                    @if (!string.IsNullOrEmpty(_formError))
+                    {
+                        <div class="auth-error">@_formError</div>
+                    }
+                    <div class="form-group">
+                        <label>Nombre</label>
+                        <input type="text" @bind="_editName" placeholder="Nombre del usuario" />
+                    </div>
+                    <div class="form-group">
+                        <label>Correo electrónico</label>
+                        <input type="email" @bind="_editEmail" placeholder="correo@ejemplo.com" />
+                    </div>
+                    @if (_editingUser == null || _editingUser.Id == 0)
+                    {
+                        <div class="form-group">
+                            <label>Contraseña</label>
+                            <input type="password" @bind="_editPassword" placeholder="••••••••" />
+                        </div>
+                    }
+                    <div class="form-group">
+                        <label>Rol</label>
+                        <select @bind="_editRole">
+                            <option value="@UserRole.Student">Estudiante</option>
+                            <option value="@UserRole.Admin">Administrador</option>
+                        </select>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" @onclick="SaveUser">Guardar</button>
+                        <button class="btn-secondary" @onclick="CloseForm">Cancelar</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (_users == null)
+        {
+            <div class="loading"><div class="spinner"></div></div>
+        }
+        else
+        {
+            <div class="admin-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Correo</th>
+                            <th>Rol</th>
+                            <th>Registrado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var user in _users)
+                        {
+                            <tr>
+                                <td><strong>@user.Name</strong></td>
+                                <td>@user.Email</td>
+                                <td>
+                                    <span class="@(user.Role == UserRole.Admin ? "role-admin" : "role-student")">
+                                        @(user.Role == UserRole.Admin ? "Admin" : "Estudiante")
+                                    </span>
+                                </td>
+                                <td>@user.CreatedAt.ToString("dd/MM/yyyy")</td>
+                                <td class="actions-cell">
+                                    <button class="btn-sm btn-secondary" @onclick="() => EditUser(user)">Editar</button>
+                                    @if (user.Id != AuthService.CurrentUser!.Id)
+                                    {
+                                        <button class="btn-sm btn-danger" @onclick="() => DeleteUser(user.Id)">Eliminar</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<User>? _users;
+    private bool _showForm;
+    private User? _editingUser;
+    private string _editName = "";
+    private string _editEmail = "";
+    private string _editPassword = "";
+    private UserRole _editRole = UserRole.Student;
+    private string? _formError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAdmin)
+        {
+            return;
+        }
+        await LoadUsers();
+    }
+
+    private async Task LoadUsers()
+    {
+        _users = await DbContext.Users.OrderBy(u => u.Name).ToListAsync();
+    }
+
+    private void ShowCreateUser()
+    {
+        _editingUser = new User();
+        _editName = "";
+        _editEmail = "";
+        _editPassword = "";
+        _editRole = UserRole.Student;
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void EditUser(User user)
+    {
+        _editingUser = user;
+        _editName = user.Name;
+        _editEmail = user.Email;
+        _editPassword = "";
+        _editRole = user.Role;
+        _formError = null;
+        _showForm = true;
+    }
+
+    private void CloseForm()
+    {
+        _showForm = false;
+        _editingUser = null;
+        _formError = null;
+    }
+
+    private async Task SaveUser()
+    {
+        _formError = null;
+
+        if (string.IsNullOrWhiteSpace(_editName) || string.IsNullOrWhiteSpace(_editEmail))
+        {
+            _formError = "Nombre y correo son obligatorios.";
+            return;
+        }
+
+        if (_editingUser!.Id == 0)
+        {
+            // Creating new user
+            if (string.IsNullOrWhiteSpace(_editPassword))
+            {
+                _formError = "La contraseña es obligatoria para nuevos usuarios.";
+                return;
+            }
+
+            var exists = await DbContext.Users.AnyAsync(u => u.Email == _editEmail);
+            if (exists)
+            {
+                _formError = "Ya existe un usuario con ese correo.";
+                return;
+            }
+
+            var newUser = new User
+            {
+                Name = _editName.Trim(),
+                Email = _editEmail.Trim(),
+                PasswordHash = Convert.ToBase64String(
+                    System.Security.Cryptography.SHA256.HashData(
+                        System.Text.Encoding.UTF8.GetBytes(_editPassword))),
+                Role = _editRole,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            DbContext.Users.Add(newUser);
+        }
+        else
+        {
+            // Editing existing user
+            var user = await DbContext.Users.FindAsync(_editingUser.Id);
+            if (user != null)
+            {
+                user.Name = _editName.Trim();
+                user.Email = _editEmail.Trim();
+                user.Role = _editRole;
+
+                if (!string.IsNullOrWhiteSpace(_editPassword))
+                {
+                    user.PasswordHash = Convert.ToBase64String(
+                        System.Security.Cryptography.SHA256.HashData(
+                            System.Text.Encoding.UTF8.GetBytes(_editPassword)));
+                }
+            }
+        }
+
+        await DbContext.SaveChangesAsync();
+        CloseForm();
+        await LoadUsers();
+    }
+
+    private async Task DeleteUser(int id)
+    {
+        var user = await DbContext.Users.FindAsync(id);
+        if (user != null)
+        {
+            DbContext.Users.Remove(user);
+            await DbContext.SaveChangesAsync();
+            await LoadUsers();
+        }
+    }
+}

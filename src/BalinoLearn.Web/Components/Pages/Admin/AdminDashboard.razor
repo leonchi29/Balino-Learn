@@ -1,0 +1,170 @@
+@page "/admin"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject ICourseService CourseService
+@inject IFileService FileService
+
+<PageTitle>Admin - Balino Learn</PageTitle>
+
+<div class="admin-container">
+    <div class="admin-header">
+        <h1>Panel de Administración</h1>
+        <div class="admin-header-actions">
+            <a href="/admin/stats" class="btn-secondary">📊 Estadísticas</a>
+            <a href="/admin/notifications" class="btn-secondary">📢 Notificaciones</a>
+            <a href="/admin/users" class="btn-secondary">👥 Usuarios</a>
+            <button class="btn-primary" @onclick="ShowCreateCourse">+ Nuevo Curso</button>
+        </div>
+    </div>
+
+    @if (_showForm)
+    {
+        <div class="admin-form-overlay" @onclick="CloseForm">
+            <div class="admin-form" @onclick:stopPropagation="true">
+                <h2>@(_editingCourse?.Id > 0 ? "Editar Curso" : "Nuevo Curso")</h2>
+                <div class="form-group">
+                    <label>Título</label>
+                    <input type="text" @bind="_editingCourse!.Title" placeholder="Nombre del curso" />
+                </div>
+                <div class="form-group">
+                    <label>Descripción</label>
+                    <textarea @bind="_editingCourse!.Description" placeholder="Descripción del curso"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Imagen</label>
+                    <InputFile OnChange="OnCourseImageUpload" accept="image/*" />
+                    @if (!string.IsNullOrEmpty(_editingCourse!.ImageUrl))
+                    {
+                        <img src="@_editingCourse.ImageUrl" class="preview-image" />
+                    }
+                </div>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" @bind="_editingCourse!.IsActive" /> Activo
+                    </label>
+                </div>
+                <div class="form-actions">
+                    <button class="btn-primary" @onclick="SaveCourse">Guardar</button>
+                    <button class="btn-secondary" @onclick="CloseForm">Cancelar</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_courses == null)
+    {
+        <div class="loading"><div class="spinner"></div></div>
+    }
+    else
+    {
+        <div class="admin-table">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Curso</th>
+                        <th>Módulos</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var course in _courses)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@course.Title</strong>
+                                <br /><small>@course.Description</small>
+                            </td>
+                            <td>@course.Modules.Count</td>
+                            <td>
+                                <span class="@(course.IsActive ? "status-active" : "status-inactive")">
+                                    @(course.IsActive ? "Activo" : "Inactivo")
+                                </span>
+                            </td>
+                            <td class="actions-cell">
+                                <a href="/admin/course/@course.Id" class="btn-sm btn-primary">Gestionar</a>
+                                <button class="btn-sm btn-secondary" @onclick="() => EditCourse(course)">Editar</button>
+                                <button class="btn-sm btn-danger" @onclick="() => DeleteCourse(course.Id)">Eliminar</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Course>? _courses;
+    private Course? _editingCourse;
+    private bool _showForm;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCourses();
+    }
+
+    private async Task LoadCourses()
+    {
+        _courses = await CourseService.GetAllCoursesAsync();
+    }
+
+    private void ShowCreateCourse()
+    {
+        _editingCourse = new Course();
+        _showForm = true;
+    }
+
+    private void EditCourse(Course course)
+    {
+        _editingCourse = new Course
+        {
+            Id = course.Id,
+            Title = course.Title,
+            Description = course.Description,
+            ImageUrl = course.ImageUrl,
+            IsActive = course.IsActive
+        };
+        _showForm = true;
+    }
+
+    private void CloseForm()
+    {
+        _showForm = false;
+        _editingCourse = null;
+    }
+
+    private async Task SaveCourse()
+    {
+        if (_editingCourse == null) return;
+
+        if (_editingCourse.Id > 0)
+        {
+            await CourseService.UpdateCourseAsync(_editingCourse);
+        }
+        else
+        {
+            await CourseService.CreateCourseAsync(_editingCourse);
+        }
+
+        CloseForm();
+        await LoadCourses();
+    }
+
+    private async Task DeleteCourse(int id)
+    {
+        await CourseService.DeleteCourseAsync(id);
+        await LoadCourses();
+    }
+
+    private async Task OnCourseImageUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file != null)
+        {
+            using var stream = file.OpenReadStream(maxAllowedSize: 10485760);
+            _editingCourse!.ImageUrl = await FileService.UploadImageAsync(stream, file.Name);
+            StateHasChanged();
+        }
+    }
+}

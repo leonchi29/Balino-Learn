@@ -1,0 +1,62 @@
+﻿@page "/"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject ICourseService CourseService
+
+<PageTitle>Balino Learn - Cursos</PageTitle>
+
+<div class="courses-hero">
+    <h1>Plataforma de Capacitación</h1>
+    <p>Aprende paso a paso con nuestros cursos y guías interactivas</p>
+</div>
+
+<div class="courses-grid">
+    @if (_courses == null)
+    {
+        <div class="loading">
+            <div class="spinner"></div>
+            <p>Cargando cursos...</p>
+        </div>
+    }
+    else if (!_courses.Any())
+    {
+        <div class="empty-state">
+            <span class="empty-icon">📚</span>
+            <p>No hay cursos disponibles todavía.</p>
+        </div>
+    }
+    else
+    {
+        @foreach (var course in _courses)
+        {
+            <a href="/course/@course.Id" class="course-card">
+                <div class="course-card-image">
+                    @if (!string.IsNullOrEmpty(course.ImageUrl))
+                    {
+                        <img src="@course.ImageUrl" alt="@course.Title" />
+                    }
+                    else
+                    {
+                        <div class="course-card-placeholder">🎓</div>
+                    }
+                </div>
+                <div class="course-card-body">
+                    <h3>@course.Title</h3>
+                    <p>@course.Description</p>
+                    <div class="course-card-meta">
+                        <span>@course.Modules.Count módulos</span>
+                    </div>
+                </div>
+            </a>
+        }
+    }
+</div>
+
+@code {
+    private List<Course>? _courses;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _courses = await CourseService.GetAllCoursesAsync();
+    }
+}

@@ -1,0 +1,177 @@
+@page "/admin/stats"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject IAuthService AuthService
+@inject AppDbContext DbContext
+
+<PageTitle>Estadísticas - Admin</PageTitle>
+
+<div class="admin-container">
+    <a href="/admin" class="btn-back">← Volver al panel</a>
+
+    @if (!AuthService.IsAdmin)
+    {
+        <p>No tienes permisos para ver esta página.</p>
+    }
+    else
+    {
+        <h1>📊 Estadísticas</h1>
+
+        @if (_loaded)
+        {
+            <div class="stats-grid">
+                <div class="stat-card stat-blue">
+                    <span class="stat-number">@_totalUsers</span>
+                    <span class="stat-label">Usuarios</span>
+                    <span class="stat-icon">👥</span>
+                </div>
+                <div class="stat-card stat-green">
+                    <span class="stat-number">@_totalCourses</span>
+                    <span class="stat-label">Cursos</span>
+                    <span class="stat-icon">📚</span>
+                </div>
+                <div class="stat-card stat-purple">
+                    <span class="stat-number">@_totalLessons</span>
+                    <span class="stat-label">Lecciones</span>
+                    <span class="stat-icon">🎬</span>
+                </div>
+                <div class="stat-card stat-orange">
+                    <span class="stat-number">@_totalCompleted</span>
+                    <span class="stat-label">Completadas</span>
+                    <span class="stat-icon">✅</span>
+                </div>
+            </div>
+
+            <div class="stats-details">
+                <div class="stats-section">
+                    <h2>🏆 Usuarios más activos</h2>
+                    <div class="stats-list">
+                        @foreach (var user in _topUsers)
+                        {
+                            <div class="stats-list-item">
+                                <span><strong>@user.Name</strong> (@user.Email)</span>
+                                <span class="stats-badge">@user.Count lecciones</span>
+                            </div>
+                        }
+                        @if (!_topUsers.Any())
+                        {
+                            <p class="empty-text">Sin actividad aún</p>
+                        }
+                    </div>
+                </div>
+
+                <div class="stats-section">
+                    <h2>📈 Cursos populares</h2>
+                    <div class="stats-list">
+                        @foreach (var course in _popularCourses)
+                        {
+                            <div class="stats-list-item">
+                                <span><strong>@course.Title</strong></span>
+                                <span class="stats-badge">@course.Count visitas</span>
+                            </div>
+                        }
+                        @if (!_popularCourses.Any())
+                        {
+                            <p class="empty-text">Sin datos aún</p>
+                        }
+                    </div>
+                </div>
+
+                <div class="stats-section">
+                    <h2>💬 Últimos comentarios</h2>
+                    <div class="stats-list">
+                        @foreach (var comment in _recentComments)
+                        {
+                            <div class="stats-list-item comment-item">
+                                <div>
+                                    <strong>@comment.UserName</strong> en <em>@comment.LessonTitle</em>
+                                    <p class="comment-text">@comment.Content</p>
+                                </div>
+                                <small>@comment.Date</small>
+                            </div>
+                        }
+                        @if (!_recentComments.Any())
+                        {
+                            <p class="empty-text">Sin comentarios aún</p>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="loading"><div class="spinner"></div></div>
+        }
+    }
+</div>
+
+@code {
+    private bool _loaded;
+    private int _totalUsers;
+    private int _totalCourses;
+    private int _totalLessons;
+    private int _totalCompleted;
+    private List<TopUserDto> _topUsers = new();
+    private List<PopularCourseDto> _popularCourses = new();
+    private List<RecentCommentDto> _recentComments = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAdmin) return;
+
+        _totalUsers = await DbContext.Users.CountAsync();
+        _totalCourses = await DbContext.Courses.CountAsync();
+        _totalLessons = await DbContext.Lessons.CountAsync();
+        _totalCompleted = await DbContext.UserProgress.CountAsync(p => p.Completed);
+
+        _topUsers = await DbContext.UserProgress
+            .GroupBy(p => p.UserId)
+            .Select(g => new TopUserDto
+            {
+                UserId = g.Key,
+                Count = g.Count()
+            })
+            .OrderByDescending(x => x.Count)
+            .Take(5)
+            .ToListAsync();
+
+        foreach (var u in _topUsers)
+        {
+            var user = await DbContext.Users.FindAsync(u.UserId);
+            u.Name = user?.Name ?? "";
+            u.Email = user?.Email ?? "";
+        }
+
+        _popularCourses = await DbContext.Modules
+            .Include(m => m.Course)
+            .Join(DbContext.Lessons, m => m.Id, l => l.ModuleId, (m, l) => new { m.Course, l.Id })
+            .Join(DbContext.UserProgress, x => x.Id, p => p.LessonId, (x, p) => x.Course)
+            .GroupBy(c => new { c.Id, c.Title })
+            .Select(g => new PopularCourseDto { Title = g.Key.Title, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .Take(5)
+            .ToListAsync();
+
+        _recentComments = await DbContext.LessonComments
+            .Include(c => c.User)
+            .Include(c => c.Lesson)
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(10)
+            .Select(c => new RecentCommentDto
+            {
+                UserName = c.User.Name,
+                LessonTitle = c.Lesson.Title,
+                Content = c.Content.Length > 100 ? c.Content.Substring(0, 100) + "..." : c.Content,
+                Date = c.CreatedAt.ToString("dd/MM/yyyy HH:mm")
+            })
+            .ToListAsync();
+
+        _loaded = true;
+    }
+
+    private class TopUserDto { public int UserId; public string Name = ""; public string Email = ""; public int Count; }
+    private class PopularCourseDto { public string Title = ""; public int Count; }
+    private class RecentCommentDto { public string UserName = ""; public string LessonTitle = ""; public string Content = ""; public string Date = ""; }
+}

@@ -1,0 +1,124 @@
+@page "/login"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Iniciar Sesión - Balino Learn</PageTitle>
+
+<div class="auth-container">
+    <div class="auth-card">
+        <img src="/images/logo.png" alt="Balino" class="auth-brand-img" />
+        <h1>@(_showRegister ? "Crear Cuenta" : "Iniciar Sesión")</h1>
+        <p class="auth-subtitle">@(_showRegister ? "Regístrate para guardar tu progreso" : "Accede a tu plataforma de capacitación")</p>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="auth-error">@_error</div>
+        }
+
+        @if (_showRegister)
+        {
+            <div class="form-group">
+                <label>Nombre</label>
+                <input type="text" @bind="_name" placeholder="Tu nombre" />
+            </div>
+        }
+
+        <div class="form-group">
+            <label>Correo electrónico</label>
+            <input type="email" @bind="_email" placeholder="correo@ejemplo.com" />
+        </div>
+        <div class="form-group">
+            <label>Contraseña</label>
+            <input type="password" @bind="_password" placeholder="••••••••" />
+        </div>
+
+        <div class="form-actions">
+            @if (_showRegister)
+            {
+                <button class="btn-primary" @onclick="Register">Crear Cuenta</button>
+                <button class="btn-secondary" @onclick="() => _showRegister = false">Ya tengo cuenta</button>
+            }
+            else
+            {
+                <button class="btn-primary" @onclick="HandleLogin">Iniciar Sesión</button>
+                <button class="btn-secondary" @onclick="() => _showRegister = true">Crear cuenta nueva</button>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private string _email = "";
+    private string _password = "";
+    private string _name = "";
+    private string? _error;
+    private bool _showRegister;
+
+    protected override void OnInitialized()
+    {
+        if (AuthService.IsLoggedIn)
+        {
+            RedirectByRole();
+        }
+    }
+
+    private async Task HandleLogin()
+    {
+        _error = null;
+
+        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_password))
+        {
+            _error = "Completa todos los campos.";
+            return;
+        }
+
+        var user = await AuthService.LoginAsync(_email.Trim(), _password);
+        if (user == null)
+        {
+            _error = "Correo o contraseña incorrectos.";
+            return;
+        }
+
+        RedirectByRole();
+    }
+
+    private async Task Register()
+    {
+        _error = null;
+
+        if (string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_password))
+        {
+            _error = "Completa todos los campos.";
+            return;
+        }
+
+        if (_password.Length < 4)
+        {
+            _error = "La contraseña debe tener al menos 4 caracteres.";
+            return;
+        }
+
+        var user = await AuthService.RegisterAsync(_name.Trim(), _email.Trim(), _password);
+        if (user == null)
+        {
+            _error = "Ya existe una cuenta con ese correo.";
+            return;
+        }
+
+        RedirectByRole();
+    }
+
+    private void RedirectByRole()
+    {
+        if (AuthService.IsAdmin)
+        {
+            Navigation.NavigateTo("/admin");
+        }
+        else
+        {
+            Navigation.NavigateTo("/mi-cuenta");
+        }
+    }
+}

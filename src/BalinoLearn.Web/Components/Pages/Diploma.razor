@@ -1,0 +1,94 @@
+@page "/diploma/{CourseId:int}"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject ICourseService CourseService
+@inject IAuthService AuthService
+@inject IUserProgressService ProgressService
+
+<PageTitle>Diploma - Balino Learn</PageTitle>
+
+@if (!AuthService.IsLoggedIn)
+{
+    <div class="auth-container">
+        <p>Debes iniciar sesión para ver tu diploma.</p>
+        <a href="/login" class="btn-primary">Iniciar Sesión</a>
+    </div>
+}
+else if (_course == null)
+{
+    <div class="loading"><div class="spinner"></div></div>
+}
+else if (!_allCompleted)
+{
+    <div class="diploma-incomplete">
+        <h2>🎯 Aún no completaste todas las lecciones</h2>
+        <p>Completa todas las lecciones del curso <strong>@_course.Title</strong> para obtener tu diploma.</p>
+        <div class="diploma-progress">
+            <div class="progress-bar-container" style="height: 14px;">
+                <div class="progress-bar-fill" style="width: @_progressPercent%"></div>
+            </div>
+            <span>@_completedLessons / @_totalLessons lecciones completadas</span>
+        </div>
+        <a href="/course/@CourseId" class="btn-primary">Continuar curso</a>
+    </div>
+}
+else
+{
+    <div class="diploma-page">
+        <div class="diploma-actions">
+            <button class="btn-primary" @onclick="Print">🖨️ Imprimir Diploma</button>
+            <a href="/course/@CourseId" class="btn-secondary">← Volver al curso</a>
+        </div>
+        <div class="diploma-container" id="diploma">
+            <div class="diploma-card">
+                <img src="/images/diploma-template.png" alt="Diploma" class="diploma-bg" />
+                <div class="diploma-overlay">
+                    <img src="/images/logo.png" alt="Balino" class="diploma-logo" />
+                    <h1>Diploma de Finalización</h1>
+                    <p class="diploma-certify">Se certifica que</p>
+                    <h2 class="diploma-name">@AuthService.CurrentUser!.Name</h2>
+                    <p class="diploma-text">ha completado satisfactoriamente el curso</p>
+                    <h3 class="diploma-course">@_course.Title</h3>
+                    <p class="diploma-date">Fecha: @DateTime.Now.ToString("dd 'de' MMMM 'de' yyyy")</p>
+                    <div class="diploma-footer">
+                        <span>Balino Technology</span>
+                        <span>Plataforma de Capacitación</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int CourseId { get; set; }
+
+    private Course? _course;
+    private bool _allCompleted;
+    private int _totalLessons;
+    private int _completedLessons;
+    private int _progressPercent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsLoggedIn) return;
+
+        _course = await CourseService.GetCourseByIdAsync(CourseId);
+        if (_course == null) return;
+
+        var userId = AuthService.CurrentUser!.Id;
+        _totalLessons = _course.Modules.Sum(m => m.Lessons.Count);
+        var progress = await ProgressService.GetUserProgressAsync(userId);
+        var lessonIds = _course.Modules.SelectMany(m => m.Lessons.Select(l => l.Id)).ToHashSet();
+        _completedLessons = progress.Count(p => p.Completed && lessonIds.Contains(p.LessonId));
+        _progressPercent = _totalLessons > 0 ? (int)Math.Round((double)_completedLessons / _totalLessons * 100) : 0;
+        _allCompleted = _completedLessons >= _totalLessons && _totalLessons > 0;
+    }
+
+    private async Task Print()
+    {
+        // Trigger browser print via JS
+        await Task.CompletedTask;
+    }
+}

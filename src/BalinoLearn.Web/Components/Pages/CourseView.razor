@@ -1,0 +1,128 @@
+@page "/course/{CourseId:int}"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@inject ICourseService CourseService
+@inject IAuthService AuthService
+@inject IUserProgressService ProgressService
+
+<PageTitle>@(_course?.Title ?? "Curso") - Balino Learn</PageTitle>
+
+@if (_course == null)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Cargando curso...</p>
+    </div>
+}
+else
+{
+    <div class="course-header">
+        <h1>@_course.Title</h1>
+        <p class="course-description">@_course.Description</p>
+        @if (AuthService.IsLoggedIn && _totalLessons > 0)
+        {
+            <div class="course-progress">
+                <div class="progress-bar-container">
+                    <div class="progress-bar-fill" style="width: @_progressPercent%"></div>
+                </div>
+                <span class="progress-text">@_completedLessons / @_totalLessons lecciones completadas (@_progressPercent%)</span>
+                @if (_progressPercent >= 100)
+                {
+                    <a href="/diploma/@CourseId" class="btn-diploma">🎓 Ver Diploma</a>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="modules-list">
+        @foreach (var module in _course.Modules)
+        {
+            <div class="module-section">
+                <div class="module-header" @onclick="() => ToggleModule(module.Id)">
+                    <div class="module-number">@module.Order.ToString("D2")</div>
+                    <div class="module-info">
+                        <h2>@module.Title</h2>
+                        <p>@module.Description</p>
+                    </div>
+
+                    <span class="module-toggle @(_expandedModules.Contains(module.Id) ? "expanded" : "")">▼</span>
+                </div>
+
+                @if (_expandedModules.Contains(module.Id))
+                {
+                    <div class="module-lessons">
+                        @foreach (var lesson in module.Lessons)
+                        {
+                            <a href="/lesson/@lesson.Id" class="lesson-item">
+                                <span class="lesson-icon">@GetLessonIcon(lesson.Type)</span>
+                                <div class="lesson-info">
+                                    <span class="lesson-title">@lesson.Title</span>
+                                    <span class="lesson-meta">@GetLessonMeta(lesson)</span>
+                                </div>
+                            </a>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int CourseId { get; set; }
+
+    private Course? _course;
+    private HashSet<int> _expandedModules = new();
+    private int _totalLessons;
+    private int _completedLessons;
+    private int _progressPercent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _course = await CourseService.GetCourseByIdAsync(CourseId);
+        if (_course != null)
+        {
+            foreach (var module in _course.Modules)
+            {
+                _expandedModules.Add(module.Id);
+            }
+
+            // Calculate progress
+            if (AuthService.IsLoggedIn)
+            {
+                _totalLessons = _course.Modules.Sum(m => m.Lessons.Count);
+                var progress = await ProgressService.GetUserProgressAsync(AuthService.CurrentUser!.Id);
+                var lessonIds = _course.Modules.SelectMany(m => m.Lessons.Select(l => l.Id)).ToHashSet();
+                _completedLessons = progress.Count(p => p.Completed && lessonIds.Contains(p.LessonId));
+                _progressPercent = _totalLessons > 0 ? (int)Math.Round((double)_completedLessons / _totalLessons * 100) : 0;
+            }
+        }
+    }
+
+    private void ToggleModule(int moduleId)
+    {
+        if (!_expandedModules.Remove(moduleId))
+        {
+            _expandedModules.Add(moduleId);
+        }
+    }
+
+    private string GetLessonIcon(LessonType type) => type switch
+    {
+        LessonType.Video => "🎬",
+        LessonType.Guide => "📄",
+        LessonType.Quiz => "❓",
+        LessonType.Image => "🖼️",
+        LessonType.Instructions => "📋",
+        _ => "📌"
+    };
+
+    private string GetLessonMeta(Lesson lesson) => lesson.Type switch
+    {
+        LessonType.Video => lesson.VideoDuration ?? "",
+        LessonType.Guide => $"{lesson.PageCount ?? 0} Páginas",
+        LessonType.Quiz => "Evaluación",
+        _ => ""
+    };
+}

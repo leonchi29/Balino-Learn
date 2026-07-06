@@ -1,0 +1,220 @@
+@page "/lesson/{LessonId:int}"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject ILessonService LessonService
+@inject IAuthService AuthService
+@inject IUserProgressService ProgressService
+@inject AppDbContext DbContext
+@inject NavigationManager Navigation
+
+<PageTitle>@(_lesson?.Title ?? "Lección") - Balino Learn</PageTitle>
+
+@if (_lesson == null)
+{
+    <div class="loading">
+        <div class="spinner"></div>
+        <p>Cargando lección...</p>
+    </div>
+}
+else
+{
+    <div class="lesson-view">
+        <div class="lesson-top-bar">
+            <button class="btn-back" @onclick="GoBack">← Volver al curso</button>
+            @if (AuthService.IsLoggedIn)
+            {
+                <div class="lesson-user-actions">
+                    <button class="btn-fav @(_isFavorite ? "is-fav" : "")" @onclick="ToggleFavorite">
+                        @(_isFavorite ? "⭐" : "☆") Favorito
+                    </button>
+                    <button class="btn-sm btn-primary" @onclick="MarkCompleted">
+                        @(_isCompleted ? "✓ Completado" : "Marcar completado")
+                    </button>
+                </div>
+            }
+        </div>
+
+        <h1>@_lesson.Title</h1>
+
+        @if (!string.IsNullOrEmpty(_lesson.Description))
+        {
+            <p class="lesson-description">@_lesson.Description</p>
+        }
+
+        @switch (_lesson.Type)
+        {
+            case LessonType.Video:
+                <div class="lesson-video-container">
+                    @if (!string.IsNullOrEmpty(_lesson.VideoUrl))
+                    {
+                        <video controls class="lesson-video">
+                            <source src="@_lesson.VideoUrl" type="video/mp4" />
+                            Tu navegador no soporta el elemento de video.
+                        </video>
+                    }
+                    @if (!string.IsNullOrEmpty(_lesson.VideoDuration))
+                    {
+                        <span class="video-duration">Duración: @_lesson.VideoDuration</span>
+                    }
+                </div>
+                break;
+
+            case LessonType.Guide:
+                <div class="lesson-guide">
+                    @if (!string.IsNullOrEmpty(_lesson.DocumentUrl))
+                    {
+                        <a href="@_lesson.DocumentUrl" target="_blank" class="btn-download">
+                            📄 Descargar Guía
+                        </a>
+                    }
+                    @if (!string.IsNullOrEmpty(_lesson.Content))
+                    {
+                        <div class="guide-content">
+                            @((MarkupString)_lesson.Content)
+                        </div>
+                    }
+                </div>
+                break;
+
+            case LessonType.Image:
+                @if (!string.IsNullOrEmpty(_lesson.ImageUrl))
+                {
+                    <div class="lesson-image">
+                        <img src="@_lesson.ImageUrl" alt="@_lesson.Title" />
+                    </div>
+                }
+                break;
+
+            case LessonType.Instructions:
+                @if (!string.IsNullOrEmpty(_lesson.Content))
+                {
+                    <div class="lesson-instructions">
+                        @((MarkupString)_lesson.Content)
+                    </div>
+                }
+                break;
+        }
+
+        @if (_lesson.Steps.Any())
+        {
+            <div class="lesson-steps">
+                <h2>Pasos</h2>
+                @foreach (var step in _lesson.Steps)
+                {
+                    <div class="step-card">
+                        <div class="step-number">@step.Order</div>
+                        <div class="step-content">
+                            <h3>@step.Title</h3>
+                            <p>@((MarkupString)step.Content)</p>
+                            @if (!string.IsNullOrEmpty(step.ImageUrl))
+                            {
+                                <img src="@step.ImageUrl" alt="@step.Title" class="step-image" />
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        @* Comments section *@
+        <div class="comments-section">
+            <h2>💬 Comentarios (@_comments.Count)</h2>
+
+            @if (AuthService.IsLoggedIn)
+            {
+                <div class="comment-form">
+                    <textarea @bind="_newComment" placeholder="Escribe un comentario..."></textarea>
+                    <button class="btn-primary btn-sm" @onclick="PostComment">Publicar</button>
+                </div>
+            }
+
+            <div class="comments-list">
+                @foreach (var comment in _comments)
+                {
+                    <div class="comment-card">
+                        <div class="comment-header">
+                            <strong>@comment.User.Name</strong>
+                            <small>@comment.CreatedAt.ToString("dd/MM/yyyy HH:mm")</small>
+                        </div>
+                        <p>@comment.Content</p>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int LessonId { get; set; }
+
+    private Lesson? _lesson;
+    private bool _isFavorite;
+    private bool _isCompleted;
+    private List<LessonComment> _comments = new();
+    private string _newComment = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _lesson = await LessonService.GetLessonByIdAsync(LessonId);
+
+        // Load comments
+        _comments = await DbContext.LessonComments
+            .Include(c => c.User)
+            .Where(c => c.LessonId == LessonId)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync();
+
+        // Track progress if logged in
+        if (AuthService.IsLoggedIn && _lesson != null)
+        {
+            var userId = AuthService.CurrentUser!.Id;
+            await ProgressService.MarkLessonAccessedAsync(userId, LessonId);
+            _isFavorite = await ProgressService.IsFavoriteAsync(userId, LessonId);
+            var progress = await ProgressService.GetLessonProgressAsync(userId, LessonId);
+            _isCompleted = progress?.Completed ?? false;
+        }
+    }
+
+    private async Task PostComment()
+    {
+        if (!AuthService.IsLoggedIn || string.IsNullOrWhiteSpace(_newComment)) return;
+
+        var comment = new LessonComment
+        {
+            LessonId = LessonId,
+            UserId = AuthService.CurrentUser!.Id,
+            Content = _newComment.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+
+        DbContext.LessonComments.Add(comment);
+        await DbContext.SaveChangesAsync();
+
+        // Reload with user info
+        comment.User = AuthService.CurrentUser;
+        _comments.Insert(0, comment);
+        _newComment = "";
+    }
+
+    private async Task ToggleFavorite()
+    {
+        if (!AuthService.IsLoggedIn) return;
+        await ProgressService.ToggleFavoriteAsync(AuthService.CurrentUser!.Id, LessonId);
+        _isFavorite = !_isFavorite;
+    }
+
+    private async Task MarkCompleted()
+    {
+        if (!AuthService.IsLoggedIn) return;
+        await ProgressService.MarkLessonCompletedAsync(AuthService.CurrentUser!.Id, LessonId);
+        _isCompleted = true;
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"/course/{_lesson?.Module?.CourseId ?? 1}");
+    }
+}

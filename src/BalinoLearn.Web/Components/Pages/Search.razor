@@ -1,0 +1,70 @@
+@page "/buscar"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext DbContext
+
+<PageTitle>Buscar - Balino Learn</PageTitle>
+
+<div class="search-container">
+    <div class="search-header">
+        <h1>🔍 Buscar Lecciones</h1>
+        <div class="search-input-wrapper">
+            <input type="text" @bind="_query" @bind:event="oninput" @onkeyup="HandleSearch" placeholder="Buscar por título..." class="search-input" />
+        </div>
+    </div>
+
+    @if (_results != null && _query?.Length >= 2)
+    {
+        <p class="search-count">@_results.Count resultado(s) para "@_query"</p>
+
+        <div class="search-results">
+            @foreach (var lesson in _results)
+            {
+                <a href="/lesson/@lesson.Id" class="search-result-item">
+                    <span class="lesson-icon">@GetIcon(lesson.Type)</span>
+                    <div class="search-result-info">
+                        <strong>@lesson.Title</strong>
+                        <small>@lesson.Module?.Title</small>
+                    </div>
+                    <span class="search-result-type">@lesson.Type</span>
+                </a>
+            }
+        </div>
+    }
+    else if (_query?.Length >= 2)
+    {
+        <p class="empty-text">No se encontraron resultados.</p>
+    }
+</div>
+
+@code {
+    private string? _query;
+    private List<Lesson>? _results;
+
+    private async Task HandleSearch()
+    {
+        if (string.IsNullOrWhiteSpace(_query) || _query.Length < 2)
+        {
+            _results = null;
+            return;
+        }
+
+        _results = await DbContext.Lessons
+            .Include(l => l.Module)
+            .Where(l => l.Title.Contains(_query) || (l.Description != null && l.Description.Contains(_query)))
+            .OrderBy(l => l.Title)
+            .Take(20)
+            .ToListAsync();
+    }
+
+    private string GetIcon(LessonType type) => type switch
+    {
+        LessonType.Video => "🎬",
+        LessonType.Guide => "📄",
+        LessonType.Quiz => "❓",
+        LessonType.Image => "🖼️",
+        LessonType.Instructions => "📋",
+        _ => "📌"
+    };
+}

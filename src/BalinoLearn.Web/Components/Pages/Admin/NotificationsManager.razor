@@ -1,0 +1,120 @@
+@page "/admin/notifications"
+@using BalinoLearn.Web.Models
+@using BalinoLearn.Web.Services
+@using BalinoLearn.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject IAuthService AuthService
+@inject AppDbContext DbContext
+
+<PageTitle>Notificaciones - Admin</PageTitle>
+
+<div class="admin-container">
+    <a href="/admin" class="btn-back">← Volver al panel</a>
+
+    @if (!AuthService.IsAdmin)
+    {
+        <p>No tienes permisos.</p>
+    }
+    else
+    {
+        <div class="admin-header">
+            <h1>📢 Notificaciones</h1>
+            <button class="btn-primary" @onclick="ShowCreate">+ Nueva</button>
+        </div>
+
+        @if (_showForm)
+        {
+            <div class="admin-form-overlay" @onclick="CloseForm">
+                <div class="admin-form" @onclick:stopPropagation="true">
+                    <h2>@(_editing?.Id > 0 ? "Editar" : "Nueva Notificación")</h2>
+                    <div class="form-group">
+                        <label>Título</label>
+                        <input type="text" @bind="_editing!.Title" placeholder="Título" />
+                    </div>
+                    <div class="form-group">
+                        <label>Mensaje</label>
+                        <textarea @bind="_editing!.Message" placeholder="Mensaje..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Tipo</label>
+                        <select @bind="_editing!.Type">
+                            <option value="info">Info (azul)</option>
+                            <option value="success">Éxito (verde)</option>
+                            <option value="warning">Aviso (naranja)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" @bind="_editing!.IsActive" /> Activa</label>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" @onclick="Save">Guardar</button>
+                        <button class="btn-secondary" @onclick="CloseForm">Cancelar</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="admin-table">
+            <table>
+                <thead><tr><th>Título</th><th>Tipo</th><th>Estado</th><th>Acciones</th></tr></thead>
+                <tbody>
+                    @foreach (var n in _notifications)
+                    {
+                        <tr>
+                            <td><strong>@n.Title</strong><br /><small>@n.Message</small></td>
+                            <td><span class="notif-type-@n.Type">@n.Type</span></td>
+                            <td>@(n.IsActive ? "✅ Activa" : "⏸ Inactiva")</td>
+                            <td class="actions-cell">
+                                <button class="btn-sm btn-secondary" @onclick="() => Edit(n)">Editar</button>
+                                <button class="btn-sm btn-danger" @onclick="() => Delete(n.Id)">Eliminar</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Notification> _notifications = new();
+    private Notification? _editing;
+    private bool _showForm;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _notifications = await DbContext.Notifications.OrderByDescending(n => n.CreatedAt).ToListAsync();
+    }
+
+    private void ShowCreate() { _editing = new Notification(); _showForm = true; }
+    private void Edit(Notification n) { _editing = new Notification { Id = n.Id, Title = n.Title, Message = n.Message, Type = n.Type, IsActive = n.IsActive }; _showForm = true; }
+    private void CloseForm() { _showForm = false; _editing = null; }
+
+    private async Task Save()
+    {
+        if (_editing == null) return;
+        if (_editing.Id > 0)
+        {
+            var existing = await DbContext.Notifications.FindAsync(_editing.Id);
+            if (existing != null) { existing.Title = _editing.Title; existing.Message = _editing.Message; existing.Type = _editing.Type; existing.IsActive = _editing.IsActive; }
+        }
+        else
+        {
+            DbContext.Notifications.Add(_editing);
+        }
+        await DbContext.SaveChangesAsync();
+        CloseForm();
+        await Load();
+    }
+
+    private async Task Delete(int id)
+    {
+        var n = await DbContext.Notifications.FindAsync(id);
+        if (n != null) { DbContext.Notifications.Remove(n); await DbContext.SaveChangesAsync(); await Load(); }
+    }
+}
