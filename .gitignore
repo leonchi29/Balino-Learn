@@ -3,3 +3,7 @@ obj/
 *.db
 *.user
 .vs/
+appsettings.Development.json
+publish/
+deploy.zip
+*.PublishSettings

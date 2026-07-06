@@ -20,9 +20,10 @@ builder.Services.AddAuthentication(options =>
 .AddCookie()
 .AddOpenIdConnect(options =>
 {
-    options.Authority = "https://login.microsoftonline.com/bfdd92e4-3695-4a0c-aea7-6bdcb7d904a1/v2.0";
-    options.ClientId = "15b5beb9-28c0-4b07-8d1b-f99cd56a1e81";
-    options.ClientSecret = "REMOVED";
+    var entraConfig = builder.Configuration.GetSection("EntraID");
+    options.Authority = $"https://login.microsoftonline.com/{entraConfig["TenantId"]}/v2.0";
+    options.ClientId = entraConfig["ClientId"];
+    options.ClientSecret = entraConfig["ClientSecret"];
     options.ResponseType = "code";
     options.SaveTokens = true;
     options.Scope.Add("openid");
